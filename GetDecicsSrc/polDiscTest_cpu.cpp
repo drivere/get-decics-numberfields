@@ -227,7 +227,8 @@ polDiscTest_cpu(long long *polBuf, int numPolys, char *polGoodFlag, char *polyMa
         ++iter;  debugPrintPolyInfo(iter,mpA,degA,mpB,degB,g,h);
       #endif
       }
-    else if(degR==7) {
+    else if(0 && degR==7) {  // DISABLED: this unwrapped path overflows int64 when a1 has trace 0 and
+                             //           bb2=0 (degR==7); use multi-precision path below instead.
       degA = degR; // This is the final value for degA.  To save ops, we set it now.
       // Set A=B and B=R.
       for(int k=0; k<10; ++k)     A[k]=B[k];
