@@ -23,14 +23,25 @@ Here is what works on linux:
 
 
 3. Next, build the GetDecics app.
-There is a makefile for the various gpu types.  For example, to build the Nvidia 
-openCL version, you would do:
+Run make from GetDecicsSrc.  For example, to build for NVIDIA OpenCL
+from the repository root, run
+
+     cd GetDecicsSrc
      make -f Makefile.openCL_Nvidia
-The makefiles will need to be modified so that the compiler can find the source 
-files (both pari and boinc) and the libraries.
-There is also a dependency on the gmp library, so that will need to be installed.
-And obviously, openCL headers and libOpenCL will need to be present (and makefile
-changed accordingly).
+
+The Linux Makefiles used by makeAll.sh look for BOINC in ../boinc and
+PARI in ../Pari/pari-2.8-1711-ge5c317c.  The 32-bit CPU build instead
+looks under ../linux-i686_include_lib for boinc-v2, pari-2.8-1711-ge5c317c
+and gmp.  Clone and build BOINC separately as described in step 2.
+
+To use other locations, set BOINC_DIR and PARI (also GMP for 32-bit)
+in the environment or on the make command line.  For example, from
+GetDecicsSrc, run
+
+     make -f Makefile.openCL_Nvidia BOINC_DIR=/path/to/boinc PARI=/path/to/pari
+
+Install GMP before building.  OpenCL builds also need OpenCL headers
+and libOpenCL.  Check the SDK paths in the corresponding Makefile.
 
 
 4. To test the executable:
