@@ -34,6 +34,20 @@
 #define FALSE 0
 
 
+// Overflow-checked int64 arithmetic for the unwrapped iterations below.  Each returns the (wrapped) int64 result and sets *ovf
+// if the exact result does not fit in an int64.  The flag is only tested once per stage, so there is no branch per operation.
+// A polynomial that sets the flag is redone in multi-precision, so the verdict is always that of the exact computation.
+static inline int64_t mulChk(int64_t a, int64_t b, int &ovf)  { int64_t r; ovf |= __builtin_mul_overflow(a, b, &r); return r; }
+static inline int64_t subChk(int64_t a, int64_t b, int &ovf)  { int64_t r; ovf |= __builtin_sub_overflow(a, b, &r); return r; }
+
+// Set a multi-precision integer from an int64 (mpz_set_si takes a long, which is 32 bits on 64-bit Windows).
+#ifndef MINGW
+  #define MPZ_SET_I64(z, v)  mpz_set_si(z, v)
+#else
+  #define MPZ_SET_I64(z, v)  mpz_set_int64(z, v)
+#endif
+
+
 #ifdef DEBUG
   void debugPrintPolyInfo(int, mpz_t*, int, mpz_t*, int, mpz_t, mpz_t);
   void debugPrintPolyInfoLong(int, int64_t*, int, int64_t*, int, int64_t, int64_t);
@@ -58,7 +72,7 @@ polDiscTest_cpu(long long *polBuf, int numPolys, char *polGoodFlag, char *polyMa
 
   /* Multi-precision declarations */
   mpz_t g, h, mpA[10], mpB[9], mpR[10], BR, SB[9];
-  mpz_t q, gPow, hPow, scale, polDisc, rem;
+  mpz_t q, gPow, hPow, scale, polDisc, rem, tmpOvf;
 
   /* Multi-precision initializations. */
   /* We do this one time outside the for loop to minimize the number of memory allocations */
@@ -67,7 +81,7 @@ polDiscTest_cpu(long long *polBuf, int numPolys, char *polGoodFlag, char *polyMa
   for(int k=0; k<9;  ++k)  mpz_init(mpB[k]);
   for(int k=0; k<10; ++k)  mpz_init(mpR[k]);
   for(int k=0; k<9;  ++k)  mpz_init(SB[k]);
-  mpz_inits(q, gPow, hPow, scale, polDisc, rem, NULL);
+  mpz_inits(q, gPow, hPow, scale, polDisc, rem, tmpOvf, NULL);
 
 
 #ifdef COEFF_SIZE_TEST
@@ -99,8 +113,10 @@ polDiscTest_cpu(long long *polBuf, int numPolys, char *polGoodFlag, char *polyMa
 
     // Compute the derivative of A.  Call it B.
     // NOTE: B = 10*x^9 + 9*A[9]*x^8 + 8*A[8]*x^7 + ... + 2*A[2]*x + A[1]
+    // ovf is set if any int64 step of the first stages overflows; the polynomial is then redone in multi-precision (see below).
+    int ovf = 0;
     int64_t B[10];
-    for(int k = 1; k <= 10; k++)  B[k-1] = k*A[k];
+    for(int k = 1; k <= 10; k++)  B[k-1] = mulChk(k, A[k], ovf);
 
     // The discriminant of a monic decic is -1*Resultant(A,B).
     // We use Algorithm 3.3.7 in Cohen's Book (p.122).
@@ -145,9 +161,9 @@ polDiscTest_cpu(long long *polBuf, int numPolys, char *polGoodFlag, char *polyMa
 
     // This computes: R = d*A-S*B in Algorithm 3.1.2
     int64_t R[10];
-    R[0] = B[9]*A[0];
-    for(int k=1;k<=9;++k)  R[k] = B[9]*A[k] - B[k-1];
-    for(int k=0;k<=8;++k)  R[k] = B[9]*R[k] - R[9]*B[k];
+    R[0] = mulChk(B[9], A[0], ovf);
+    for(int k=1;k<=9;++k)  R[k] = subChk(mulChk(B[9], A[k], ovf), B[k-1], ovf);
+    for(int k=0;k<=8;++k)  R[k] = subChk(mulChk(B[9], R[k], ovf), mulChk(R[9], B[k], ovf), ovf);
 
     // Determine the degree of R (it must be less than or equal to 8)
     int degR = 0;
@@ -185,124 +201,140 @@ polDiscTest_cpu(long long *polBuf, int numPolys, char *polGoodFlag, char *polyMa
 #endif
 
 
-#ifdef UNWRAP_TWO_ITERS
     ///////////////////////////////////////////////////////////////////////
     /* Do the 2nd iteration of the sub-resultant algorithm using longs.  */
     /* This will depend on the degree of R.                              */
+    /*                                                                   */
+    /* Every int64 step here and above is overflow-checked (mulChk and   */
+    /* subChk).  A stage that overflows is not used: the polynomial goes */
+    /* to the multi-precision code instead, starting from the last stage */
+    /* that did not overflow.  The 2nd iteration works on copies (A2, B2,*/
+    /* R2), so a failed attempt leaves B and R as the 1st iteration made */
+    /* them.                                                             */
 
-    int degA, degB;
+    int degA = 9, degB = 0;
+    bool ready = false;  // true once mpA, mpB, g, h, degA and degB have been set up
 
-    if(degR==8) {
-      degA = degR; // This is the final value for degA.  To save ops, we set it now.
-      // Set A=B and B=R.
-      for(int k=0; k<10; ++k)     A[k]=B[k];
-      for(int k=0; k<=degR; ++k)  B[k]=R[k];
-
-      R[0] = B[8]*A[0];
-      for(int k=1;k<=8;++k)  R[k] = B[8]*A[k] - A[9]*B[k-1];
-      for(int k=0;k<=7;++k)  R[k] = B[8]*R[k] - R[8]*B[k];
-      // Determine the degree of R (it must be less than or equal to 7)
-      degR = 0;
-      for(int k=7; k>0; k--)  {
-        if( R[k]!=0 ) { degR=k; break; }
+    if(ovf) {
+      // Something in the derivative or the 1st iteration did not fit in an int64.  This has not been seen on real work units.
+      // Redo the derivative and the 1st iteration in multi-precision.  A (the input polynomial) is untouched.
+      for(int k=1; k<=10; ++k)  { MPZ_SET_I64(tmpOvf, A[k]);  mpz_mul_ui(mpA[k-1], tmpOvf, (unsigned long)k); }
+      int c2 = 2;
+      for(int k=0; k<10; k+=2)  if( mpz_odd_p(mpA[k]) )  { c2 = 1; break; }
+      int c5 = 5;
+      for(int k=0; k<9; k++)    if( mpz_fdiv_ui(mpA[k], 5) != 0 )  { c5 = 1; break; }
+      for(int k=0; k<10; k++)  mpz_divexact_ui(mpA[k], mpA[k], (unsigned long)(c2*c5));
+      for(int k=0; k<=9; ++k)  {
+        MPZ_SET_I64(tmpOvf, A[k]);
+        mpz_mul(mpR[k], mpA[9], tmpOvf);
+        if(k>0)  mpz_sub(mpR[k], mpR[k], mpA[k-1]);
         }
-      int64_t Rscale = B[9]*B[9];  // scale factor = g*h
-      for(int k=0;k<=degR;++k)  R[k] = R[k]/Rscale;
-      // Setup the next iteration: A=B, B=R, g=l(A), h=g.
-      degB = degR;
-
-      #ifndef MINGW
-        for(int k=0; k<=degA; ++k)  mpz_set_si(mpA[k], B[k]);
-        for(int k=0; k<=degB; ++k)  mpz_set_si(mpB[k], R[k]); // R was already scaled above
-        mpz_set_si(g, B[8]);  // g = leading coeff of A = B[8]
-        mpz_set_si(h, B[8]);  // h = g
-      #else
-        for(int k=0; k<=degA; ++k)  mpz_set_int64(mpA[k], B[k]);
-        for(int k=0; k<=degB; ++k)  mpz_set_int64(mpB[k], R[k]); // R was already scaled above
-        mpz_set_int64(g, B[8]);  // g = leading coeff of A = B[8]
-        mpz_set_int64(h, B[8]);  // h = g
-      #endif
-
-      #ifdef DEBUG
-        ++iter;  debugPrintPolyInfo(iter,mpA,degA,mpB,degB,g,h);
-      #endif
-      }
-    else if(0 && degR==7) {  // DISABLED: this unwrapped path overflows int64 when a1 has trace 0 and
-                             //           bb2=0 (degR==7); use multi-precision path below instead.
-      degA = degR; // This is the final value for degA.  To save ops, we set it now.
-      // Set A=B and B=R.
-      for(int k=0; k<10; ++k)     A[k]=B[k];
-      for(int k=0; k<=degR; ++k)  B[k]=R[k];
-
-      R[0] = B[7]*A[0];  R[1] = B[7]*A[1];
-      for(int k=2;k<=8;++k)  R[k] = B[7]*A[k] - A[9]*B[k-2];
-      R[0] = B[7]*R[0];
-      for(int k=1;k<=7;++k)  R[k] = B[7]*R[k] - R[8]*B[k-1];
-      for(int k=0;k<=6;++k)  R[k] = B[7]*R[k] - R[7]*B[k];
-      // Determine the degree of R (it must be less than or equal to 6)
-      degR = 0;
-      for(int k=6; k>0; k--)  {
-        if( R[k]!=0 ) { degR=k; break; }
+      for(int k=0; k<=8; ++k)  {
+        mpz_mul(mpR[k], mpA[9], mpR[k]);
+        mpz_mul(tmpOvf, mpR[9], mpA[k]);
+        mpz_sub(mpR[k], mpR[k], tmpOvf);
         }
-      int64_t Rscale = B[9]*B[9]*B[9];  // scale factor = gh^2
-      for(int k=0;k<=degR;++k) R[k] = R[k]/Rscale;
-      // Setup the next iteration: A=B, B=R, g=l(A), h=g^2/h (=h^(1-delta)g^delta).
+      degR = 0;
+      for(int k=8; k>0; k--)  {
+        if( mpz_sgn(mpR[k])!=0 ) { degR=k; break; }
+        }
+      degA = 9;
       degB = degR;
-
-      #ifndef MINGW
-        for(int k=0; k<=degA; ++k)  mpz_set_si(mpA[k], B[k]);
-        for(int k=0; k<=degB; ++k)  mpz_set_si(mpB[k], R[k]); // R was already scaled above
-        mpz_set_si(g, B[7]);  // g = leading coeff of A = B[7]
-        mpz_set_si(h, (B[7]*B[7])/B[9] );  // h = (g^2)/h
-      #else
-        for(int k=0; k<=degA; ++k)  mpz_set_int64(mpA[k], B[k]);
-        for(int k=0; k<=degB; ++k)  mpz_set_int64(mpB[k], R[k]); // R was already scaled above
-        mpz_set_int64(g, B[7]);  // g = leading coeff of A = B[7]
-        mpz_set_int64(h, (B[7]*B[7])/B[9] );  // h = (g^2)/h
-      #endif
-
-      #ifdef DEBUG
-        ++iter;  debugPrintPolyInfo(iter,mpA,degA,mpB,degB,g,h);
-      #endif
+      for(int k=0; k<=degR; ++k)  mpz_set(mpB[k], mpR[k]);
+      mpz_set(g, mpA[9]);
+      mpz_set(h, mpA[9]);
+      ready = true;
       }
-    else { // degR<7
-      // For a small number of cases, when degR<7, the result would exceed a long.
-      // So we dont unwrap.  Instead, we setup for multi-precision.
+#ifdef UNWRAP_TWO_ITERS
+    else if(degR==8) {
+      int ovf2 = 0;
+      int64_t A2[10], B2[10], R2[9];
+      // Set A=B and B=R.
+      for(int k=0; k<10; ++k)     A2[k]=B[k];
+      for(int k=0; k<=degR; ++k)  B2[k]=R[k];
+      B2[9] = B[9];
+
+      R2[0] = mulChk(B2[8], A2[0], ovf2);
+      for(int k=1;k<=8;++k)  R2[k] = subChk(mulChk(B2[8], A2[k], ovf2), mulChk(A2[9], B2[k-1], ovf2), ovf2);
+      for(int k=0;k<=7;++k)  R2[k] = subChk(mulChk(B2[8], R2[k], ovf2), mulChk(R2[8], B2[k], ovf2), ovf2);
+      int64_t Rscale = mulChk(B2[9], B2[9], ovf2);  // scale factor = g*h
+
+      if(!ovf2) {
+        degA = 8; // This is the final value for degA.
+        // Determine the degree of R (it must be less than or equal to 7)
+        int degR2 = 0;
+        for(int k=7; k>0; k--)  {
+          if( R2[k]!=0 ) { degR2=k; break; }
+          }
+        for(int k=0;k<=degR2;++k)  R2[k] = R2[k]/Rscale;
+        // Setup the next iteration: A=B, B=R, g=l(A), h=g.
+        degB = degR2;
+
+        for(int k=0; k<=degA; ++k)  MPZ_SET_I64(mpA[k], B2[k]);
+        for(int k=0; k<=degB; ++k)  MPZ_SET_I64(mpB[k], R2[k]); // R was already scaled above
+        MPZ_SET_I64(g, B2[8]);  // g = leading coeff of A = B[8]
+        MPZ_SET_I64(h, B2[8]);  // h = g
+        ready = true;
+
+        #ifdef DEBUG
+          ++iter;  debugPrintPolyInfo(iter,mpA,degA,mpB,degB,g,h);
+        #endif
+        }
+      }
+    else if(degR==7) {
+      int ovf2 = 0;
+      int64_t A2[10], B2[10], R2[9];
+      // Set A=B and B=R.
+      for(int k=0; k<10; ++k)     A2[k]=B[k];
+      for(int k=0; k<10; ++k)     B2[k]=B[k];
+      for(int k=0; k<=degR; ++k)  B2[k]=R[k];
+
+      R2[0] = mulChk(B2[7], A2[0], ovf2);  R2[1] = mulChk(B2[7], A2[1], ovf2);
+      for(int k=2;k<=8;++k)  R2[k] = subChk(mulChk(B2[7], A2[k], ovf2), mulChk(A2[9], B2[k-2], ovf2), ovf2);
+      R2[0] = mulChk(B2[7], R2[0], ovf2);
+      for(int k=1;k<=7;++k)  R2[k] = subChk(mulChk(B2[7], R2[k], ovf2), mulChk(R2[8], B2[k-1], ovf2), ovf2);
+      for(int k=0;k<=6;++k)  R2[k] = subChk(mulChk(B2[7], R2[k], ovf2), mulChk(R2[7], B2[k], ovf2), ovf2);
+      int64_t Rscale = mulChk(mulChk(B2[9], B2[9], ovf2), B2[9], ovf2);  // scale factor = gh^2
+      int64_t hNext  = mulChk(B2[7], B2[7], ovf2);                       // h = (g^2)/h, divided by B2[9] below
+
+      if(!ovf2) {
+        degA = 7; // This is the final value for degA.
+        // Determine the degree of R (it must be less than or equal to 6)
+        int degR2 = 0;
+        for(int k=6; k>0; k--)  {
+          if( R2[k]!=0 ) { degR2=k; break; }
+          }
+        for(int k=0;k<=degR2;++k) R2[k] = R2[k]/Rscale;
+        // Setup the next iteration: A=B, B=R, g=l(A), h=g^2/h (=h^(1-delta)g^delta).
+        degB = degR2;
+
+        for(int k=0; k<=degA; ++k)  MPZ_SET_I64(mpA[k], B2[k]);
+        for(int k=0; k<=degB; ++k)  MPZ_SET_I64(mpB[k], R2[k]); // R was already scaled above
+        MPZ_SET_I64(g, B2[7]);  // g = leading coeff of A = B[7]
+        MPZ_SET_I64(h, hNext/B2[9] );  // h = (g^2)/h
+        ready = true;
+
+        #ifdef DEBUG
+          ++iter;  debugPrintPolyInfo(iter,mpA,degA,mpB,degB,g,h);
+        #endif
+        }
+      }
+#endif
+
+    if(!ready) {
+      // Either degR<7, or the 2nd iteration would exceed an int64 (it was then not used).  We dont unwrap.
+      // Instead, we setup for multi-precision from the 1st iteration, whose int64 steps all fit.
       degA = 9;
       degB = degR;
 
-      #ifndef MINGW
-        for(int k=0; k<10; ++k)  mpz_set_si(mpA[k], B[k]);
-        for(int k=0; k<=degR; ++k)  mpz_set_si(mpB[k], R[k]);
-        mpz_set_si(g, B[9]);
-        mpz_set_si(h, B[9]);
-      #else
-        for(int k=0; k<10; ++k)  mpz_set_int64(mpA[k], B[k]);
-        for(int k=0; k<=degR; ++k)  mpz_set_int64(mpB[k], R[k]);
-        mpz_set_int64(g, B[9]);
-        mpz_set_int64(h, B[9]);
-      #endif
+      for(int k=0; k<10; ++k)  MPZ_SET_I64(mpA[k], B[k]);
+      for(int k=0; k<=degR; ++k)  MPZ_SET_I64(mpB[k], R[k]);
+      MPZ_SET_I64(g, B[9]);
+      MPZ_SET_I64(h, B[9]);
       }
 
     /*  End of 2nd iteration of sub-resultant (with longs).       */
     ////////////////////////////////////////////////////////////////
-#else
-    // Setup the 2nd iteration to use multi-precision
-    int degA = 9;
-    int degB = degR;
-
-    #ifndef MINGW
-      for(int k=0; k<10; ++k)  mpz_set_si(mpA[k], B[k]);
-      for(int k=0; k<=degR; ++k)  mpz_set_si(mpB[k], R[k]);
-      mpz_set_si(g, B[9]);
-      mpz_set_si(h, B[9]);
-    #else
-      for(int k=0; k<10; ++k)  mpz_set_int64(mpA[k], B[k]);
-      for(int k=0; k<=degR; ++k)  mpz_set_int64(mpB[k], R[k]);
-      mpz_set_int64(g, B[9]);
-      mpz_set_int64(h, B[9]);
-    #endif
-#endif
 
 
     //////////////////////////////////////////////////////////////////////////////
@@ -676,7 +708,7 @@ polDiscTest_cpu(long long *polBuf, int numPolys, char *polGoodFlag, char *polyMa
   for(int k=0; k<9;  ++k)  mpz_clear(mpB[k]);
   for(int k=0; k<10; ++k)  mpz_clear(mpR[k]);
   for(int k=0; k<9;  ++k)  mpz_clear(SB[k]);
-  mpz_clears(q, gPow, hPow, scale, polDisc, rem, NULL);
+  mpz_clears(q, gPow, hPow, scale, polDisc, rem, tmpOvf, NULL);
 
   return 0;
 
