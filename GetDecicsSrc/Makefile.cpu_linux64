@@ -1,13 +1,13 @@
 
 # Location of BOINC libraries
-BOINC_DIR = /home/eric/BOINC_Project/boinc
+BOINC_DIR ?= ../boinc
 BOINC_API_DIR = $(BOINC_DIR)/api
 BOINC_LIB_DIR = $(BOINC_DIR)/lib
 BOINC_SCHED_DIR = $(BOINC_DIR)/sched
 BOINC_DB_DIR = $(BOINC_DIR)/db
 
 # Location of PARI library
-PARI = /home/eric/BOINC_Project/Pari/pari-2.8-1711-ge5c317c
+PARI ?= ../Pari/pari-2.8-1711-ge5c317c
 
 
 system  := $(shell uname -s | tr A-Z a-z )
