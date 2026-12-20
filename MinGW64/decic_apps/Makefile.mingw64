@@ -1,21 +1,21 @@
 
-BOINC_DIR = /home/eric/BOINC_Project/MinGW64/BOINC/boinc-v2
+BOINC_DIR ?= ../BOINC/boinc-v2
 BOINC_API_DIR = $(BOINC_DIR)/api
 BOINC_LIB_DIR = $(BOINC_DIR)/lib
 BOINC_SCHED_DIR = $(BOINC_DIR)/sched
 BOINC_DB_DIR = $(BOINC_DIR)/db
 
-#PARI = /home/eric/BOINC_Project/MinGW64/PARI/pari-2.7.2
-#PARI = /home/eric/BOINC_Project/MinGW64/PARI/pari-2.7.4
-PARI = /home/eric/BOINC_Project/MinGW64/PARI/pari-2.8-1711-ge5c317c
+#PARI ?= ../PARI/pari-2.7.2
+#PARI ?= ../PARI/pari-2.7.4
+PARI ?= ../PARI/pari-2.8-1711-ge5c317c
 
-LIBGMP = /home/eric/BOINC_Project/MinGW64/GMP/lib
-#LIBGMP = /home/eric/BOINC_Project/MinGW64/GMP-6.1.2/lib
+LIBGMP ?= ../GMP/lib
+#LIBGMP ?= ../GMP-6.1.2/lib
 #LIBGMP = /usr/x86_64-w64-mingw32/sys-root/mingw/lib
 
 #GMPINC = /usr/x86_64-w64-mingw32/sys-root/mingw/include
-GMPINC = /home/eric/BOINC_Project/MinGW64/GMP/include
-#GMPINC = /home/eric/BOINC_Project/MinGW64/GMP-6.1.2/include
+GMPINC ?= ../GMP/include
+#GMPINC ?= ../GMP-6.1.2/include
 
 
 
