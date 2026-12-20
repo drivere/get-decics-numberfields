@@ -1,0 +1,30 @@
+Overflow tests for polDiscTest_cpu
+==================================
+
+polDiscTest_cpu does the derivative and the first two sub-resultant iterations of the discriminant in int64 before it
+switches to GMP.  test_overflow.cpp holds a few polynomials for which one of those steps overflows, and the verdict
+(pass / does not pass) that the definition gives for each of them, computed with PARI.  It checks that polDiscTest_cpu
+gets every verdict right, one polynomial at a time and in a batch.
+
+Run (Linux, needs g++ and GMP):
+
+    bash runOverflowTest.sh
+    SRC=/path/to/polDiscTest_cpu.cpp bash runOverflowTest.sh      # another version of the file
+    CXXEXTRA="-fsanitize=undefined -fno-sanitize-recover" bash runOverflowTest.sh   # also trap signed overflow
+    CXXEXTRA=-DMINGW bash runOverflowTest.sh                       # MSYS2 MINGW64
+
+Exit status 0 if every case is right.  The header of test_overflow.cpp says what each case is and how it was made.
+
+Results
+-------
+
+                       small  fits    fits    ovf-deg7  ovf-deg8  ovf-     ovf-
+                       (2)    deg7    deg8    stage2    stage2    stage1   wrap
+    upstream 638ca4e   ok     ok      ok      WRONG     WRONG     WRONG    WRONG
+    upstream bb30b52   ok     ok      ok      ok        WRONG     WRONG    WRONG    (skips the int64 degR==7 branch)
+    overflow-checked   ok     ok      ok      ok        ok        ok       ok       (every int64 step is checked)
+
+Dropping any one of the three overflow checks from the checked version makes exactly its own case(s) fail: the check of the
+derivative and first iteration (ovf-stage1, ovf-wrap), of the second iteration for degR==8 (ovf-deg8-stage2) and for
+degR==7 (ovf-deg7-stage2).  Under -fsanitize=signed-integer-overflow the checked version reports nothing, and 638ca4e
+reports signed integer overflow (undefined behaviour in C++, which only -fwrapv turns into wrapping).
