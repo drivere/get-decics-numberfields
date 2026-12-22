@@ -43,6 +43,21 @@ GetDecicsSrc, run
 Install GMP before building.  OpenCL builds also need OpenCL headers
 and libOpenCL.  Check the SDK paths in the corresponding Makefile.
 
+To cross-compile for Windows, run ./makeMingw32.sh or ./makeMingw64.sh
+from GetDecicsSrc.  These scripts copy the current sources into
+MinGW/decic_apps or MinGW64/decic_apps, replacing the checked-in copies.
+They build the CPU and OpenCL programs and run the test script with Wine.
+
+The MinGW Makefiles look for ../BOINC/boinc-v2, ../PARI/pari-2.8-1711-ge5c317c,
+../GMP/lib and ../GMP/include relative to each decic_apps directory.
+Provide a matching BOINC build for each target.  The BOINC directories
+are empty in a fresh clone.  Check the MinGW compiler, OpenCL and Wine
+paths in the Makefiles.  To override the defaults, set BOINC_DIR, PARI,
+LIBGMP and GMPINC for one architecture at a time.  For example, from
+GetDecicsSrc, run
+
+     BOINC_DIR=/path/to/boinc64 ./makeMingw64.sh
+
 
 4. To test the executable:
   a. cp executable into the Test directory.

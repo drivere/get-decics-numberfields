@@ -1,24 +1,26 @@
 #!/bin/bash
 
-MINGW_DIR=/home/eric/BOINC_Project/MinGW/decic_apps
+set -e
+
+MINGW_DIR=../MinGW/decic_apps
 FINAL_DIR=Omingw-i686/
 
 
 # Just in case the directory is not there
-mkdir -p $FINAL_DIR
+mkdir -p "$FINAL_DIR"
 
 
-# Copy the source code to the mingw64 directory
+# Copy the source code to the mingw32 directory
 echo
 echo "Copying source code..."
-cp *.cpp *.h *.cl $MINGW_DIR
+cp *.cpp *.h *.cl "$MINGW_DIR/"
 
 
 
 # Build it
 echo
 echo "Building on mingw32..."
-pushd $MINGW_DIR
+pushd "$MINGW_DIR"
 make -f Makefile.mingw32
 # Do we really want openCL apps for old 32bit cpus?
 make -f Makefile.mingw32-OpenCL_Nvidia
@@ -39,10 +41,10 @@ cd ../Test
 echo
 echo "Copying the executables..."
 popd
-cp $MINGW_DIR/Omingw-i686/GetDecics.exe  $FINAL_DIR/GetDecics-i686.exe
-cp $MINGW_DIR/Omingw-i686-OpenCL_Nvidia/GetDecics.exe  $FINAL_DIR/GetDecics-i686-OpenCL_Nvidia.exe
-cp $MINGW_DIR/Omingw-i686-OpenCL_Intel/GetDecics.exe   $FINAL_DIR/GetDecics-i686-OpenCL_Intel.exe
-cp $MINGW_DIR/Omingw-i686-OpenCL_AMD/GetDecics.exe     $FINAL_DIR/GetDecics-i686-OpenCL_AMD.exe
+cp "$MINGW_DIR/Omingw-i686/GetDecics.exe"  "$FINAL_DIR/GetDecics-i686.exe"
+cp "$MINGW_DIR/Omingw-i686-OpenCL_Nvidia/GetDecics.exe"  "$FINAL_DIR/GetDecics-i686-OpenCL_Nvidia.exe"
+cp "$MINGW_DIR/Omingw-i686-OpenCL_Intel/GetDecics.exe"   "$FINAL_DIR/GetDecics-i686-OpenCL_Intel.exe"
+cp "$MINGW_DIR/Omingw-i686-OpenCL_AMD/GetDecics.exe"     "$FINAL_DIR/GetDecics-i686-OpenCL_AMD.exe"
 
 
 

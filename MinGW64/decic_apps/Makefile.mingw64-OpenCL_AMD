@@ -1,15 +1,15 @@
 
-BOINC_DIR = /home/eric/BOINC_Project/MinGW64/BOINC/boinc-v2
+BOINC_DIR ?= ../BOINC/boinc-v2
 BOINC_API_DIR = $(BOINC_DIR)/api
 BOINC_LIB_DIR = $(BOINC_DIR)/lib
 BOINC_SCHED_DIR = $(BOINC_DIR)/sched
 BOINC_DB_DIR = $(BOINC_DIR)/db
 
-PARI = /home/eric/BOINC_Project/MinGW64/PARI/pari-2.8-1711-ge5c317c
+PARI ?= ../PARI/pari-2.8-1711-ge5c317c
 
-LIBGMP = /home/eric/BOINC_Project/MinGW64/GMP/lib
+LIBGMP ?= ../GMP/lib
 
-GMPINC = /home/eric/BOINC_Project/MinGW64/GMP/include
+GMPINC ?= ../GMP/include
 
 # Location of OpenCL headers and libraries.
 # We can use the openCL headers in the Nvidia directory, right?
